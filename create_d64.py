@@ -80,10 +80,11 @@ def make_petscii(s, length=16):
 def bam_init():
     bam = bytearray(256)
     bam[0] = 18; bam[1] = 1
-    bam[2] = 0x00; bam[3] = 0x00  # DOS version $00 = no auto-boot
+    bam[2] = 0x41; bam[3] = 0x00  # DOS version $41 (auto-boot)
     name_b = make_petscii("C128-PSYS", 16)
     bam[144:160] = name_b
-    bam[162] = 0xA0; bam[163] = 0xA0; bam[164] = 0xA0; bam[165] = 0xA0
+    bam[160:162] = b'\x30\x30'  # disk ID "00" (PETSCII, write-protect)
+    bam[162:166] = b'\xA0\xA0\xA0\xA0'
     for t in range(1, 36):
         n = D64_SPT[t]
         off = 4 + (t - 1) * 4
@@ -402,13 +403,14 @@ def make_stage1():
 def make_c64_boot(stage1=b""):
     """T18 S0: BAM header, optional stage-1 at $08A5 (164+)."""
     sec = bytearray(256)
-    sec[0:4] = b'\x01\x08\x00\x01'  # load addr $0801, DOS ver $00, dir T18 S1
+    sec[0:4] = b'\x01\x08\x41\x01'  # load addr $0801, DOS ver $41, dir T18 S1
     # BAM: all sectors used (zeros) — write_sec will inject real BAM
     for t in range(1, 36):
         off = 4 + (t - 1) * 4
         sec[off:off+4] = b'\x00\x00\x00\x00'
     name_b = make_petscii("C128-PSYS", 16)
     sec[144:160] = name_b
+    sec[160:162] = b'\x30\x30'  # disk ID "00"
     sec[162:166] = b'\xA0\xA0\xA0\xA0'
     if stage1:
         sc_len = min(len(stage1), 256 - 164)
