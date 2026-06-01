@@ -225,6 +225,10 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += [0xA9, chain_start_t, 0x85, 0xFD]  # STA $FD (track)
     asm += [0xA9, chain_start_s, 0x85, 0xFE]  # STA $FE (sector)
     
+    # Print "P-SYSTEM" via CHROUT
+    for c in b"P-SYS\r":
+        asm += [0xA9, c, 0x20, 0xD2, 0xFF]    # LDA #c / JSR CHROUT
+    
     # OPEN 15,8,15
     asm += [0xA9, 0x0F, 0xA2, 0x08, 0xA0, 0x0F]
     asm += [0x20, 0xBA, 0xFF]              # JSR SETLFS
