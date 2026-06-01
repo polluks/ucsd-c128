@@ -225,9 +225,24 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += [0xA9, chain_start_t, 0x85, 0xFD]  # STA $FD (track)
     asm += [0xA9, chain_start_s, 0x85, 0xFE]  # STA $FE (sector)
     
-    # Print "P-SYSTEM" via CHROUT
-    for c in b"P-SYS\r":
-        asm += [0xA9, c, 0x20, 0xD2, 0xFF]    # LDA #c / JSR CHROUT
+    # Print "P-SYSTEM..." via compact string loop (ascending)
+    msg_bytes = b"P-SYSTEM...\r"  # 12 bytes
+    msg_len = len(msg_bytes)
+    asm += [0xA0, 0x00]                       # LDY #0
+    msg_loop = len(asm)
+    asm += [0xB9, 0x00, 0x00]                # LDA msg,Y (patched)
+    asm += [0x20, 0xD2, 0xFF]                # JSR CHROUT
+    asm += [0xC8]                            # INY
+    asm += [0xC0, msg_len]                   # CPY #len
+    asm += [0xD0, 0x00]                      # BNE loop (patched)
+    asm[-1] = (msg_loop - (len(asm) + 1)) & 0xFF  # branch backwards
+    # Message data goes here
+    msg_off = len(asm)
+    asm += list(msg_bytes)
+    # Patch LDA msg,Y
+    msg_base = 0x0B08 + msg_off
+    asm[msg_loop + 1] = msg_base & 0xFF
+    asm[msg_loop + 2] = (msg_base >> 8) & 0xFF
     
     # OPEN 15,8,15
     asm += [0xA9, 0x0F, 0xA2, 0x08, 0xA0, 0x0F]
