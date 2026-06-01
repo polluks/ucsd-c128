@@ -13,7 +13,7 @@ Create a bootable C128 p-System D64 from UTIL-D1.D80 PASCAL1 partition source, u
 
 ## Architecture
 ```
-x128 BOOT:  T1 S0 ($0700) → CBM magic → boot ML → read PASCAL1 chain → JMP $6000
+x128 BOOT:  T1 S0 ($0B00) → CBM magic → boot ML → read PASCAL1 chain → JMP $6000
 C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 ```
 
@@ -21,16 +21,16 @@ C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 - PASCAL1 loaded at $6000 (confirmed by PRIBOOT: `JMP $6000`)
 - Entry point: $6000 contains `JMP $63A3` — offset $03A3 into volume, $39A into COMODORE
 - COMODORE base: $6009 (da65 info), size 15872 bytes ($3E00)
-- Boot ML runs from $071A (T1 S0 offset $1A after CBM magic header)
+- Boot ML runs at $0B08 (T1 S0 offset 8, C128 loads to $0B00)
 - Zero page: $FB-$FC = dest ptr, $FD = track, $FE = sector
 
 ## Disk Layout
-- T1 S0: C128 boot sector (CBM magic + message + boot ML, 218 bytes)
-- T18 S0: BAM (DOS version $00, all sectors correct free count)
+- T1 S0: C128 boot sector (CBM magic + boot ML, 218 bytes)
+- T18 S0: BAM (DOS version $41, disk ID "00", disk label "p-system c128")
 - T18 S1-S4: Empty directory chain
 - T1 S1+: PASCAL1 raw data sector chain (676 sectors)
 
-## Boot ML (218 bytes at T1 S0 offset $1A)
+## Boot ML (218 bytes at T1 S0 offset 8)
 - Uses KERNAL at standard C64/C128 vectors: SETLFS=$FFBA, OPEN=$FFC0, CHKOUT=$FFC9, CHROUT=$FFD2, CLRCHN=$FFCC, CHKIN=$FFC6, CHRIN=$FFCF, CLOSE=$FFC3
 - OPEN 15,8,15 (command channel) + OPEN 2,8,2 (data channel)
 - Sector loop:
@@ -42,9 +42,9 @@ C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 - Error handler: CLOSE both channels, RTS (back to BASIC)
 
 ## Fixed Bugs
-- **B2DEC JSR targets**: Needed absolute address ($071A + offset), not blob offset (was JSR $00C1, fixed to JSR $07DA)
+- **C128 load address**: Boot ML was assembled for $0700, but C128 loads T1 S0 to $0B00. Changed ML_BASE from 0x071A to 0x0B09.
+- **B2DEC JSR targets**: Needed absolute address ($071A + offset), not blob offset (was JSR $00C1, fixed to JSR $07DA, then $0BDA, now $0BC9)
 - **BNE read loop**: Off-by-one in branch offset formula (was `len+1`, fixed to `len+2`)
-- **B2DEC_START len(asm)**: Off-by-one, subtract 1 from len for absolute address calc
 
 ## PASCAL1 Structure
 - First 3 bytes: `4c a3 63` = JMP $63A3 (boot entry into COMODORE)

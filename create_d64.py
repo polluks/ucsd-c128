@@ -316,8 +316,8 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     B2DEC_START = len(asm)
     asm += list(B2DEC)
     
-    # Patch B2DEC calls (ML loads at $0700 + offset $1A = $071A)
-    ML_BASE = 0x071A
+    # Patch B2DEC calls (C128 loads T1 S0 to $0B00, code at $0B00 + 8 = $0B08)
+    ML_BASE = 0x0B09
     # len(asm) before B2DEC = B2DEC_START, but the ML has B2DEC at ML_BASE + B2DEC_START - 1
     # due to off-by-one in Python list length tracking during construction
     b2dec_abs = ML_BASE + B2DEC_START - 1
@@ -334,18 +334,14 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
 # ── T1 S0 boot sector (CBM magic for C128) ─────────────────────────
 def make_c128_boot(boot_ml):
     """T1 S0: CBM magic + boot message + stage-2 (the boot ML).
-    Loaded to $0700 by C128 ROM."""
+    Loaded to $0B00 by C128 ROM."""
     sec = bytearray(256)
-    msg = b"BOOTING P-SYSTEM\x00"
     sec[0:3] = b"CBM"
     sec[3:5] = b'\x00\x00'   # no chained blocks
     sec[5] = 0x00             # bank 0
     sec[6] = 0x00             # 0 blocks
-    sec[7:7+len(msg)] = msg
-    cof = 7 + len(msg)
-    sec[cof] = 0x00           # null PRG filename
-    # ML code starts at cof+1
-    code_start = cof + 1
+    sec[7] = 0x00             # null (ROM already prints "BOOTING")
+    code_start = 8
     ml_room = 256 - code_start
     if len(boot_ml) > ml_room:
         print(f"  WARNING: boot ML ({len(boot_ml)} bytes) exceeds {ml_room} bytes!")
