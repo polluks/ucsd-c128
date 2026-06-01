@@ -65,12 +65,14 @@ def read_sec(img, t, s):
     return bytearray(img[off:off+256])
 
 def make_petscii(s, length=16):
+    """Convert ASCII string to 1541 directory PETSCII.
+    Uppercase letters $41-$5A, digits $30-$39, padding $A0."""
     res = bytearray()
     for c in s.upper():
         if 'A' <= c <= 'Z':
-            res.append(0xC1 + (ord(c) - ord('A')))
+            res.append(ord(c))            # $41-$5A
         elif '0' <= c <= '9':
-            res.append(0xB0 + (ord(c) - ord('0')))
+            res.append(ord(c))            # $30-$39
         else:
             res.append(0x2E if c == '.' else 0x2D if c == '-' else 0xA0)
     while len(res) < length:
@@ -228,64 +230,63 @@ def add_dir_entry(img, name, first_t, first_s, num_blk, ftype=0x82):
 
 # ── Boot sector ───────────────────────────────────────────────────────
 def make_boot_sector():
-    """C128 boot sector: load SYSTEM.PASCAL + SYSTEM.COMODORE, JMP $6009.
+    """C128 boot sector with CBM magic header.
 
-    C128 boot ROM loads T1 S0 via KERNAL LOAD:
-      bytes 0-1 = load address (little-endian)
-      bytes 2+  = code, loaded to that address
-      jumps to load address to execute.
+    C128 boot ROM format:
+      $0700: "CBM" magic (3 bytes)
+      $0703: load addr for chained blocks (LE, $0000 = none)
+      $0705: bank ($00)
+      $0706: number of chained blocks ($00)
+      $0707: null-terminated boot message
+      After msg: null-terminated PRG filename (empty = none)
+      After PRG: stage-2 code (loaded + executed)
 
-    We use $0700 as load address so code lands at $0700-$07FD.
-    Filenames are stored at fixed offsets $0780/$0790 with absolute
-    addresses baked in at assembly — no self-modifying code needed.
+    Stage-2: LOAD SYSTEM.PASCAL at $1100,
+             LOAD SYSTEM.COMODORE at $6009 (overlays PASCAL),
+             JMP $6009.
+    Filenames at $0780/$0790 with absolute addresses baked in.
     """
     sec = bytearray(256)
-    sec[0] = 0x00                     # load addr low
-    sec[1] = 0x07                     # load addr high → $0700
 
     name1 = b"SYSTEM.COMODORE"       # 15 bytes
     name2 = b"SYSTEM.PASCAL"         # 13 bytes
+    msg = b"BOOTING P-SYSTEM\x00"    # 17 bytes with null
 
-    N1_LO = 0x80; N1_HI = 0x07       # $0780
-    N2_LO = 0x90; N2_HI = 0x07       # $0790
+    N1_OFS = 0x80; N2_OFS = 0x90     # fixed offsets within sector
 
+    # ── CBM magic header ──────────────────────────────────────────────
+    sec[0:3] = b"CBM"                 # $0700: magic
+    sec[3:5] = b'\x00\x00'           # $0703: no chained blocks
+    sec[5] = 0x00                    # $0705: bank 0
+    sec[6] = 0x00                    # $0706: 0 chained blocks
+    sec[7:7+len(msg)] = msg          # $0707: boot message
+    COF = 7 + len(msg)               # $0718: code start
+    sec[COF] = 0x00                  # $0718: null PRG filename (empty)
+
+    # ── Stage-2 code ──────────────────────────────────────────────────
     asm = bytearray()
+    for name, load_lo, load_hi, name_ofs in [
+        (name2, 0x00, 0x11, N2_OFS),  # SYSTEM.PASCAL → $1100 (first)
+        (name1, 0x09, 0x60, N1_OFS),  # SYSTEM.COMODORE → $6009 (overlays PASCAL)
+    ]:
+        asm += b'\xA9' + bytes([len(name)])  # LDA #len
+        asm += b'\xA2' + bytes([name_ofs])   # LDX #<name_ptr (lo)
+        asm += b'\xA0\x07'                   # LDY #$07 (hi)
+        asm += b'\x20\xBD\xFF'               # JSR SETNAM
+        asm += b'\xA9\x01'                   # LDA #1 (logical)
+        asm += b'\xA2\x08'                   # LDX #8 (device)
+        asm += b'\xA0\x01'                   # LDY #1 (SA=1 absolute)
+        asm += b'\x20\xBA\xFF'               # JSR SETLFS
+        asm += b'\xA9\x00'                   # LDA #0 (load)
+        asm += b'\xA2' + bytes([load_lo])    # LDX #load_lo
+        asm += b'\xA0' + bytes([load_hi])    # LDY #load_hi
+        asm += b'\x20\xD5\xFF'               # JSR LOAD
 
-    # 1. Load SYSTEM.COMODORE at $6009
-    asm += b'\x78'                    # SEI
-    asm += b'\xA9' + bytes([len(name1)])  # LDA #len1
-    asm += b'\xA2' + bytes([N1_LO])        # LDX #<name1
-    asm += b'\xA0' + bytes([N1_HI])        # LDY #>name1
-    asm += b'\x20\xBD\xFF'                 # JSR SETNAM
-    asm += b'\xA9\x01'                     # LDA #1 (logical)
-    asm += b'\xA2\x08'                     # LDX #8 (device)
-    asm += b'\xA0\x01'                     # LDY #1 (SA=1 absolute load)
-    asm += b'\x20\xBA\xFF'                 # JSR SETLFS
-    asm += b'\xA9\x00'                     # LDA #0 (load)
-    asm += b'\xA2\x09'                     # LDX #$09 ($6009 lo)
-    asm += b'\xA0\x60'                     # LDY #$60 ($6009 hi)
-    asm += b'\x20\xD5\xFF'                 # JSR LOAD
+    asm += b'\x4C\x09\x60'                   # JMP $6009
 
-    # 2. Load SYSTEM.PASCAL at $1100
-    asm += b'\xA9' + bytes([len(name2)])  # LDA #len2
-    asm += b'\xA2' + bytes([N2_LO])        # LDX #<name2
-    asm += b'\xA0' + bytes([N2_HI])        # LDY #>name2
-    asm += b'\x20\xBD\xFF'                 # JSR SETNAM
-    asm += b'\xA9\x01'                     # LDA #1
-    asm += b'\xA2\x08'                     # LDX #8
-    asm += b'\xA0\x01'                     # LDY #1
-    asm += b'\x20\xBA\xFF'                 # JSR SETLFS
-    asm += b'\xA9\x00'                     # LDA #0 (load)
-    asm += b'\xA2\x00'                     # LDX #$00 ($1100 lo)
-    asm += b'\xA0\x11'                     # LDY #$11 ($1100 hi)
-    asm += b'\x20\xD5\xFF'                 # JSR LOAD
-
-    # 3. Jump to SYSTEM.COMODORE entry
-    asm += b'\x4C\x09\x60'                 # JMP $6009
-
-    sec[2:2+len(asm)] = asm
-    sec[0x80:0x80+len(name1)] = name1
-    sec[0x90:0x90+len(name2)] = name2
+    sec[COF+1:COF+1+len(asm)] = asm
+    sec[N1_OFS:N1_OFS+len(name1)] = name1
+    sec[N2_OFS:N2_OFS+len(name2)] = name2
 
     return sec
 
