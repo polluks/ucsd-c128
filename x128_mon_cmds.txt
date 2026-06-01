@@ -1,0 +1,12 @@
+# Wait for autostart to complete
+delay 5000000
+# Dump registers
+r
+# Dump memory around boot sector and SYSTEM.PASCAL
+m 0800 083f
+m 1100 113f
+m 6000 60ff
+# Dump disk directory (track 18 sector 0 in D64 RAM)
+m 1000 10ff
+# Check for any crash
+x
