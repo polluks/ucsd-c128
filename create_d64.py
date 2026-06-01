@@ -284,7 +284,7 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += [0x91, 0xFB]                    # STA ($FB),Y
     asm += [0xC8]                          # INY
     asm += [0xC0, 0xFE]                    # CPY #254
-    asm += [0xD0, (RLOOP - (len(asm)+1)) & 0xFF]  # BNE RLOOP
+    asm += [0xD0, (RLOOP - (len(asm)+2)) & 0xFF]  # BNE RLOOP
     asm += [0x20, 0xCC, 0xFF]              # JSR CLRCHN
     
     # Advance dest by 254
@@ -315,10 +315,14 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     B2DEC_START = len(asm)
     asm += list(B2DEC)
     
-    # Patch B2DEC calls
+    # Patch B2DEC calls (ML loads at $0700 + offset $1A = $071A)
+    ML_BASE = 0x071A
+    # len(asm) before B2DEC = B2DEC_START, but the ML has B2DEC at ML_BASE + B2DEC_START - 1
+    # due to off-by-one in Python list length tracking during construction
+    b2dec_abs = ML_BASE + B2DEC_START - 1
     for pos in [B2C1, B2C2]:
-        asm[pos+1] = B2DEC_START & 0xFF
-        asm[pos+2] = (B2DEC_START >> 8) & 0xFF
+        asm[pos+1] = b2dec_abs & 0xFF
+        asm[pos+2] = (b2dec_abs >> 8) & 0xFF
     
     # Patch BCS ERROR
     for pos in [ERR1, ERR2]:

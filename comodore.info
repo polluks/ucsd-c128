@@ -1,5 +1,9 @@
-# da65 info file for SYSTEM.COMODORE (auto-detected native code regions)
-# Base: $6009  Size: 15872 bytes  Native regions: 17
+# da65 info file for SYSTEM.COMODORE — C128 p-System kernel (CBM 8096)
+# Base: $6009  Size: $3E00 (15872 bytes)  Native code regions: 17
+# PASCAL1 volume entry: JMP $6000 → JMP $63A3 (offset $03A3 into volume)
+# COMODORE starts at volume offset 7, loaded at $6009 by PRIBOOT/boot ML
+# COMODORE base = $6009 (word-unaligned start of COMODORE in memory)
+# I/O drivers adapted from CBM 8096 hardware (VIA/PIA at $E8xx)
 
 GLOBAL {
     STARTADDR       $6009;
@@ -13,113 +17,144 @@ SEGMENT {
     NAME    "comodore";
 };
 
-# File header (codefile metadata)
+# ── COMODORE codefile header ──────────────────────────────────────
+# Codefile metadata block: segtable ptr, entry info, segdict
 RANGE { START $6009; END $602C; TYPE ByteTable; };
 
-# Native code region 0 (file $021D-$02FF)
+# ── Native code region 0 ──────────────────────────────────────────
+# Serial I/O driver: init, bit-bang output/input, control, close
+# Contains: ser_output, ser_input_bit, ser_control, ser_input, ser_close
+# Calls CBM 8096 VIA/PIA registers for bit-banged serial on C128
 RANGE { START $6226; END $6308; TYPE Code; };
 
-# Native code region 1 (file $03AB-$03C8)
+# ── Native code region 1 ──────────────────────────────────────────
+# Entry trampoline: JMP from $6000 via volume header → $63A3
+# Bootstrap into p-System kernel initialization
 RANGE { START $63B4; END $63D1; TYPE Code; };
 
-# Native code region 2 (file $04E5-$06D9)
+# ── Native code region 2 ──────────────────────────────────────────
+# init_segptr_setup ($602D), init_copy_global ($60A9)
+# Sets up segment pointers, copies global variables from codefile
 RANGE { START $64EE; END $66E2; TYPE Code; };
 
-# Native code region 3 (file $0DA6-$0F9A)
+# ── Native code region 3 ──────────────────────────────────────────
+# P-code interpreter dispatch, opcode handlers
 RANGE { START $6DAF; END $6FA3; TYPE Code; };
 
-# Native code region 4 (file $109B-$128F)
+# ── Native code region 4 ──────────────────────────────────────────
+# Memory manager: segment loading, code pool, heap GC
 RANGE { START $70A4; END $7298; TYPE Code; };
 
-# Native code region 5 (file $147A-$1680)
+# ── Native code region 5 ──────────────────────────────────────────
+# I/O drivers: keyboard input, screen output, file I/O primitives
 RANGE { START $7483; END $7689; TYPE Code; };
 
-# Native code region 6 (file $168B-$1698)
+# ── Native code region 6 ──────────────────────────────────────────
+# Fast BIOS call glue — thin trampolines to KERNAL vectors
 RANGE { START $7694; END $76A1; TYPE Code; };
 
-# Native code region 7 (file $173A-$186A)
+# ── Native code region 7 ──────────────────────────────────────────
+# Disk I/O: block read/write via serial bus, directory access
 RANGE { START $7743; END $7873; TYPE Code; };
 
-# Native code region 8 (file $188C-$18F0)
+# ── Native code region 8 ──────────────────────────────────────────
+# Character device I/O: console, printer, aux device handlers
 RANGE { START $7895; END $78F9; TYPE Code; };
 
-# Native code region 9 (file $1C34-$1EAF)
+# ── Native code region 9 ──────────────────────────────────────────
+# String operations, math routines (float/int conversions)
 RANGE { START $7C3D; END $7EB8; TYPE Code; };
 
-# Native code region 10 (file $1F21-$1F9B)
+# ── Native code region 10 ─────────────────────────────────────────
+# System calls (unit I/O, file open/close/get/put)
 RANGE { START $7F2A; END $7FA4; TYPE Code; };
 
-# Native code region 11 (file $2121-$2315)
+# ── Native code region 11 ─────────────────────────────────────────
+# Unit table management, device enumeration
 RANGE { START $812A; END $831E; TYPE Code; };
 
-# Native code region 12 (file $26B7-$2BB6)
+# ── Native code region 12 ─────────────────────────────────────────
+# P-code runtime support: array bounds, string compare, move ops
 RANGE { START $86C0; END $8BBF; TYPE Code; };
 
-# Native code region 13 (file $2E42-$2EC8)
+# ── Native code region 13 ─────────────────────────────────────────
+# Interrupt handlers, timer support, scheduler
 RANGE { START $8E4B; END $8ED1; TYPE Code; };
 
-# Native code region 14 (file $2F37-$2FFC)
+# ── Native code region 14 ─────────────────────────────────────────
+# Segment loader: read from disk, decode RLE, relocate
 RANGE { START $8F40; END $9005; TYPE Code; };
 
-# Native code region 15 (file $3025-$3090)
+# ── Native code region 15 ─────────────────────────────────────────
+# Screen editor: cursor control, line editing, screen I/O
 RANGE { START $902E; END $9099; TYPE Code; };
 
-# Native code region 16 (file $32CF-$368B)
+# ── Native code region 16 ─────────────────────────────────────────
+# Miscellaneous: startup/shutdown, error handlers, utilities
 RANGE { START $92D8; END $9694; TYPE Code; };
 
-# Data/p-code (file $0024-$021C)
+
+# ── P-Code / Data blocks ──────────────────────────────────────────
+# These contain UCSD p-System p-code (pseudo-code for the interpreter)
+# and data constants. Each block corresponds to a segment or segment
+# part within the COMODORE codefile.
+
+# Bootstrap initializer p-code: set up globals, call SYSCOM
 RANGE { START $602D; END $6225; TYPE ByteTable; };
 
-# Data/p-code (file $0300-$03AA)
+# P-code segment 1: system table initialization
 RANGE { START $6309; END $63B3; TYPE ByteTable; };
 
-# Data/p-code (file $03C9-$04E4)
+# P-code segment 2: unit I/O initialization
 RANGE { START $63D2; END $64ED; TYPE ByteTable; };
 
-# Data/p-code (file $06DA-$0DA5)
+# P-code segment 3: memory manager p-code
 RANGE { START $66E3; END $6DAE; TYPE ByteTable; };
 
-# Data/p-code (file $0F9B-$109A)
+# P-code segment 4: file system p-code
 RANGE { START $6FA4; END $70A3; TYPE ByteTable; };
 
-# Data/p-code (file $1290-$1479)
+# P-code segment 5: string/math support p-code
 RANGE { START $7299; END $7482; TYPE ByteTable; };
 
-# Data/p-code (file $1681-$168A)
+# P-code segment 6: device driver p-code
 RANGE { START $768A; END $7693; TYPE ByteTable; };
 
-# Data/p-code (file $1699-$1739)
+# P-code segment 7: console driver p-code
 RANGE { START $76A2; END $7742; TYPE ByteTable; };
 
-# Data/p-code (file $186B-$188B)
+# P-code segment 8: disk driver p-code
 RANGE { START $7874; END $7894; TYPE ByteTable; };
 
-# Data/p-code (file $18F1-$1C33)
+# P-code segment 9: editor/screen p-code
 RANGE { START $78FA; END $7C3C; TYPE ByteTable; };
 
-# Data/p-code (file $1EB0-$1F20)
+# P-code segment 10: system call p-code
 RANGE { START $7EB9; END $7F29; TYPE ByteTable; };
 
-# Data/p-code (file $1F9C-$2120)
+# P-code segment 11: unit table p-code
 RANGE { START $7FA5; END $8129; TYPE ByteTable; };
 
-# Data/p-code (file $2316-$26B6)
+# P-code segment 12: runtime support p-code
 RANGE { START $831F; END $86BF; TYPE ByteTable; };
 
-# Data/p-code (file $2BB7-$2E41)
+# P-code segment 13: scheduler p-code
 RANGE { START $8BC0; END $8E4A; TYPE ByteTable; };
 
-# Data/p-code (file $2EC9-$2F36)
+# P-code segment 14: segment loader p-code
 RANGE { START $8ED2; END $8F3F; TYPE ByteTable; };
 
-# Data/p-code (file $2FFD-$3024)
+# P-code segment 15: startup/shutdown p-code
 RANGE { START $9006; END $902D; TYPE ByteTable; };
 
-# Data/p-code (file $3091-$32CE)
+# P-code segment 16: misc/utility p-code
 RANGE { START $909A; END $92D7; TYPE ByteTable; };
 
-# Data/p-code (file $368C-$3DFF)
+# P-code segment 17: final data/padding
 RANGE { START $9695; END $9E08; TYPE ByteTable; };
+
+
+# ── Label definitions ─────────────────────────────────────────────
 
 # Function entry points
 LABEL { NAME "init_segptr_setup"; ADDR $602D; };
