@@ -4,61 +4,66 @@
 Create a bootable C128 p-System D64 from UTIL-D1.D80 PASCAL1 partition source, using direct raw sectors (no CBM DOS file overhead) for the UCSD volume data.
 
 ## Key Decisions
-- **Storage of PASCAL1**: Raw sector chain on D64, 256 bytes/sector with 2-byte T/S link (254 data bytes/sector). No CBM DOS directory entry, no REL/PRG/SEQ overhead.
-- **Boot sector**: T18 S0 contains BAM + boot ML code (adapted from PRIBOOT). T1 S0 gets a copy with CBM magic for C128 `BOOT` command.
-- **First PRG file**: "LOADER" at $0801, BASIC + embedded ML. x64 `-autostart` loads this and RUNs it. ML reads PASCAL1 raw chain.
-- **x128 compatibility**: T1 S0 has CBM magic header. C128 `BOOT` command loads it, stage-2 code reads PASCAL1 same as ML.
-- **PASCAL1 data**: 171704 bytes, 676 sectors needed (171704/254). Stored as a sector chain starting at a known T/S, following T/S links.
-- **Directory**: Contains only "LOADER" PRG entry. No SYSTEM.* PRG files (those belong inside the PASCAL1 volume, not CBM DOS).
-- **PETSCII encoding**: Directory uses ASCII $41-$5A (letters), $30-$39 (digits), $A0 padding. Confirmed by c1541 reference.
-- **PASCAL2/PASCAL3 IGNORED**: Only PASCAL1 is relevant. PASCAL2/PASCAL3 are separate 8050 partitions not needed for D64.
+- **Storage of PASCAL1**: Raw sector chain on D64, 256 bytes/sector with 2-byte T/S link (254 data bytes/sector). No CBM DOS directory entry.
+- **Boot mechanism**: C128 `BOOT` command only (T1 S0 with CBM magic). C64 auto-boot disabled (DOS version $00).
+- **No PRG files**: Raw chain has no CBM DOS file overhead. No LOADER PRG, no directory entries.
+- **PASCAL1 data**: 171704 bytes, 676 sectors (254 bytes/sector). Stored as sector chain at T1 S1+.
+- **PASCAL2/PASCAL3 IGNORED**: Separate 8050 partitions, not relevant for D64.
+- **BAM**: DOS version $00 (no auto-boot), disk label "C128-PSYS".
 
 ## Architecture
 ```
-x64 -autostart:  LOADER PRG ($0801) → BASIC → SYS → ML code → read PASCAL1 chain → JMP $6000
-x128 BOOT:       T1 S0 ($0700) → CBM magic → stage-2 code → read PASCAL1 chain → JMP $6000
-C64 BOOT:        T18 S0 → stage-1 (90 bytes) → loads T1 S0 → stage-2 → read PASCAL1 → JMP $6000
+x128 BOOT:  T1 S0 ($0700) → CBM magic → boot ML → read PASCAL1 chain → JMP $6000
+C64:        Disabled (DOS version $00 — drops to BASIC READY)
 ```
 
 ## Memory Layout
 - PASCAL1 loaded at $6000 (confirmed by PRIBOOT: `JMP $6000`)
-- Entry point: $6000 contains `JMP $63A3` — offset $03A3 into volume, $39A into COMODORE file
+- Entry point: $6000 contains `JMP $63A3` — offset $03A3 into volume, $39A into COMODORE
 - COMODORE base: $6009 (da65 info), size 15872 bytes ($3E00)
-- Boot ML position-independent: uses only KERNAL vectors + zero page ($FB-$FE)
+- Boot ML runs from $071A (T1 S0 offset $1A after CBM magic header)
+- Zero page: $FB-$FC = dest ptr, $FD = track, $FE = sector
 
-## Layout
-- T1 S0: Boot sector copy (CBM magic for C128 + stage-2 ML code)
-- T18 S0: BAM header + stage-1 boot ML (90 bytes at $08A5-$09FE)
-- T18 S1: Directory (LOADER PRG entry only)
-- T2 S0+: PASCAL1 raw data sector chain (676 sectors)
+## Disk Layout
+- T1 S0: C128 boot sector (CBM magic + message + boot ML, 218 bytes)
+- T18 S0: BAM (DOS version $00, all sectors correct free count)
+- T18 S1-S4: Empty directory chain
+- T1 S1+: PASCAL1 raw data sector chain (676 sectors)
+
+## Boot ML (218 bytes at T1 S0 offset $1A)
+- Uses KERNAL at standard C64/C128 vectors: SETLFS=$FFBA, OPEN=$FFC0, CHKOUT=$FFC9, CHROUT=$FFD2, CLRCHN=$FFCC, CHKIN=$FFC6, CHRIN=$FFCF, CLOSE=$FFC3
+- OPEN 15,8,15 (command channel) + OPEN 2,8,2 (data channel)
+- Sector loop:
+  1. CHKOUT 15, send "U1:0,0," + B2DEC(track) + "," + B2DEC(sector) + CR, CLRCHN
+  2. CHKIN 2, read T/S link (2 bytes) into $FD/$FE, read 254 data bytes to dest
+  3. Advance dest by 254, loop if track != 0
+  4. CLOSE 15, CLOSE 2, JMP $6000
+- B2DEC: 6502 div-by-10 via repeated subtraction (25 bytes)
+- Error handler: CLOSE both channels, RTS (back to BASIC)
+
+## Fixed Bugs
+- **B2DEC JSR targets**: Needed absolute address ($071A + offset), not blob offset (was JSR $00C1, fixed to JSR $07DA)
+- **BNE read loop**: Off-by-one in branch offset formula (was `len+1`, fixed to `len+2`)
+- **B2DEC_START len(asm)**: Off-by-one, subtract 1 from len for absolute address calc
 
 ## PASCAL1 Structure
-- First 4 bytes: `4c a3 63 03` — JMP $63A3 at offset 0 (boot entry into COMODORE)
-- SYSTEM.COMODORE found at offset 7 within the volume
-- SYSTEM.PASCAL, SYSTEM.COMPILER, etc. are inside the UCSD volume directory (not CBM DOS)
-- 512-byte UCSD p-System volume blocks, 254-byte REL sectors from D80
+- First 3 bytes: `4c a3 63` = JMP $63A3 (boot entry into COMODORE)
+- SYSTEM.COMODORE starts at volume offset 7
+- 512-byte UCSD p-System volume blocks from 254-byte REL sectors
 
-## Boot ML Code Design
-- Uses KERNAL SETNAM/SETLFS/OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/CHROUT/CHRIN (same on C64 and C128)
-- For each sector in chain:
-  1. Send "U1:0,0,track,sector" via CHROUT to command channel (SA=15)
-  2. Read 2 bytes (T/S link) + 254 bytes (data) via CHRIN from data channel (SA=2)
-  3. Store 254 bytes at destination ($6000+), advance pointer
-- Zero page: $FB-$FC = dest ptr, $FD = current track, $FE = current sector
-- B2DEC: binary-to-decimal conversion for track/sector U1 command
-
-## Original D80 References
-- D80 has PRIBOOT as BASIC at $0401: `OPEN 1,8,2,"0:PASCAL1,L,254"` then `SYS(1072)`
-- ML at $0430 reads the REL file into memory via CBM DOS channel
-- PASCAL1 is a REL file with side-sector chain starting at T38 S14, 676 data blocks
-- PRIBOOT logic (open file, read records, load memory, jump entry) should go in boot sector
-- PASCAL2 (T40 S0) and PASCAL3 (T15 S8) are separate 8050 partitions — IGNORED
-- Entry: `JMP $6000` in PRIBOOT ML code loads PASCAL1 at $6000
+## COMODORE (comodore.info)
+- 17 native code regions (serial I/O, p-code interpreter, memory mgmt, disk I/O, etc.)
+- 17 p-code/data segments
+- Entry at $63A3 (offset $39A from $6009 base)
+- Labels for serial I/O functions, CBM 8096 HW regs, C128 KERNAL vectors, zero-page vars
 
 ## TODO
-- Write boot ML: sector chain reader via IEC (reusable blob)
-- Write PRG "LOADER": BASIC SYS wrapper + embedded ML
-- Write T18 S0 boot sector: BAM + stage-1 boot
-- Write T1 S0 boot sector: CBM magic + stage-2
-- Allocate PASCAL1 chain sectors on D64
-- Verify integrity against D80 source
+- [x] Extract PASCAL1 REL data from D80 (171704 bytes, 676 sectors)
+- [x] Build boot ML: KERNAL-based sector chain reader via IEC
+- [x] Build C128 boot sector (T1 S0) with CBM magic
+- [x] Build BAM sector (T18 S0) with DOS version $00
+- [x] Allocate PASCAL1 sector chain (T1 S1+, 676 sectors)
+- [x] Verify PASCAL1 data integrity (pass)
+- [x] Fix B2DEC JSR and BNE off-by-one bugs in boot ML
+- [ ] Test on x128 emulator (BOOT command) — currently returns READY
+- [ ] Debug boot: verify U1 command works, chain traversal, entry jump
