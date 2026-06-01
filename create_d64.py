@@ -235,7 +235,7 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += [0xC8]                            # INY
     asm += [0xC0, msg_len]                   # CPY #len
     asm += [0xD0, 0x00]                      # BNE loop (patched)
-    asm[-1] = (msg_loop - (len(asm) + 1)) & 0xFF  # branch backwards
+    asm[-1] = (msg_loop - len(asm)) & 0xFF  # branch backwards
     # Message data goes here
     msg_off = len(asm)
     asm += list(msg_bytes)
