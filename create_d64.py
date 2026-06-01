@@ -228,74 +228,64 @@ def add_dir_entry(img, name, first_t, first_s, num_blk, ftype=0x82):
 
 # ── Boot sector ───────────────────────────────────────────────────────
 def make_boot_sector():
-    """C128 boot sector: load SYSTEM.COMODORE + SYSTEM.PASCAL, JMP $6009."""
+    """C128 boot sector: load SYSTEM.PASCAL + SYSTEM.COMODORE, JMP $6009.
+
+    C128 boot ROM loads T1 S0 via KERNAL LOAD:
+      bytes 0-1 = load address (little-endian)
+      bytes 2+  = code, loaded to that address
+      jumps to load address to execute.
+
+    We use $0700 as load address so code lands at $0700-$07FD.
+    Filenames are stored at fixed offsets $0780/$0790 with absolute
+    addresses baked in at assembly — no self-modifying code needed.
+    """
     sec = bytearray(256)
-    sec[0] = 0xEA           # NOP
+    sec[0] = 0x00                     # load addr low
+    sec[1] = 0x07                     # load addr high → $0700
+
+    name1 = b"SYSTEM.COMODORE"       # 15 bytes
+    name2 = b"SYSTEM.PASCAL"         # 13 bytes
+
+    N1_LO = 0x80; N1_HI = 0x07       # $0780
+    N2_LO = 0x90; N2_HI = 0x07       # $0790
 
     asm = bytearray()
-    code_start = 1
 
-    #  
     # 1. Load SYSTEM.COMODORE at $6009
-    #  
-    name1 = b"SYSTEM.COMODORE"
-    asm.append(0x78)                       # SEI
-    asm.extend([0xA9, len(name1)])         # LDA #len1
-    # name1 pointer placeholder: LDX #<name1 (fix later)
-    asm.extend([0xA2, 0x00])               # LDX #<name1 (placeholder)
-    asm.extend([0xA0, 0x08])               # LDY #$08
-    asm.extend([0x20, 0xBD, 0xFF])         # JSR SETNAM
-    asm.extend([0xA9, 0x01])               # LDA #1 (logical file)
-    asm.extend([0xA2, 0x08])               # LDX #8 (device)
-    asm.extend([0xA0, 0x00])               # LDY #0 (SA)
-    asm.extend([0x20, 0xBA, 0xFF])         # JSR SETLFS
-    asm.extend([0xA9, 0x00])               # LDA #0 (load)
-    asm.extend([0xA2, 0x09])               # LDX #$09 (addr lo = $6009)
-    asm.extend([0xA0, 0x60])               # LDY #$60 (addr hi = $6009)
-    asm.extend([0x20, 0xD5, 0xFF])         # JSR LOAD
+    asm += b'\x78'                    # SEI
+    asm += b'\xA9' + bytes([len(name1)])  # LDA #len1
+    asm += b'\xA2' + bytes([N1_LO])        # LDX #<name1
+    asm += b'\xA0' + bytes([N1_HI])        # LDY #>name1
+    asm += b'\x20\xBD\xFF'                 # JSR SETNAM
+    asm += b'\xA9\x01'                     # LDA #1 (logical)
+    asm += b'\xA2\x08'                     # LDX #8 (device)
+    asm += b'\xA0\x01'                     # LDY #1 (SA=1 absolute load)
+    asm += b'\x20\xBA\xFF'                 # JSR SETLFS
+    asm += b'\xA9\x00'                     # LDA #0 (load)
+    asm += b'\xA2\x09'                     # LDX #$09 ($6009 lo)
+    asm += b'\xA0\x60'                     # LDY #$60 ($6009 hi)
+    asm += b'\x20\xD5\xFF'                 # JSR LOAD
 
-    #  
     # 2. Load SYSTEM.PASCAL at $1100
-    #  
-    name2 = b"SYSTEM.PASCAL"
-    asm.extend([0xA9, len(name2)])         # LDA #len2
-    # name2 pointer placeholder
-    p2_low = len(asm) + 1                  # will hold low byte of name2 addr
-    asm.extend([0xA2, 0x00])               # LDX #<name2 (placeholder)
-    asm.extend([0xA0, 0x08])               # LDY #$08
-    asm.extend([0x20, 0xBD, 0xFF])         # JSR SETNAM
-    asm.extend([0xA9, 0x01])               # LDA #1 (logical file)
-    asm.extend([0xA2, 0x08])               # LDX #8 (device)
-    asm.extend([0xA0, 0x00])               # LDY #0 (SA)
-    asm.extend([0x20, 0xBA, 0xFF])         # JSR SETLFS
-    asm.extend([0xA9, 0x00])               # LDA #0 (load)
-    asm.extend([0xA2, 0x00])               # LDX #$00 (addr lo = $1100)
-    asm.extend([0xA0, 0x11])               # LDY #$11 (addr hi = $1100)
-    asm.extend([0x20, 0xD5, 0xFF])         # JSR LOAD
+    asm += b'\xA9' + bytes([len(name2)])  # LDA #len2
+    asm += b'\xA2' + bytes([N2_LO])        # LDX #<name2
+    asm += b'\xA0' + bytes([N2_HI])        # LDY #>name2
+    asm += b'\x20\xBD\xFF'                 # JSR SETNAM
+    asm += b'\xA9\x01'                     # LDA #1
+    asm += b'\xA2\x08'                     # LDX #8
+    asm += b'\xA0\x01'                     # LDY #1
+    asm += b'\x20\xBA\xFF'                 # JSR SETLFS
+    asm += b'\xA9\x00'                     # LDA #0 (load)
+    asm += b'\xA2\x00'                     # LDX #$00 ($1100 lo)
+    asm += b'\xA0\x11'                     # LDY #$11 ($1100 hi)
+    asm += b'\x20\xD5\xFF'                 # JSR LOAD
 
-    #  
-    # 3. Jump to SYSTEM.COMODORE entry at $6009
-    #  
-    asm.extend([0x4C, 0x09, 0x60])         # JMP $6009
+    # 3. Jump to SYSTEM.COMODORE entry
+    asm += b'\x4C\x09\x60'                 # JMP $6009
 
-    # Filenames right after code
-    name1_off = code_start + len(asm)
-    asm[4] = name1_off & 0xFF              # fix LDX #<name1
-    # name2 pointer: after name1 string + NUL, then name2
-    name2_off = name1_off + len(name1) + 1
-
-    # Calculate the correct index for name2 LDX instruction
-    # The LDX instruction is at position (name2_placeholder_offset) in asm
-    # The placeholder is at p2_low in asm (the operand of LDX)
-    asm[p2_low] = name2_off & 0xFF         # fix LDX #<name2
-
-    sec[code_start:code_start+len(asm)] = asm
-    # Write name1 at name1_off (in sector)
-    sec[name1_off:name1_off+len(name1)] = name1
-    sec[name1_off+len(name1)] = 0
-    # Write name2 at name2_off
-    sec[name2_off:name2_off+len(name2)] = name2
-    sec[name2_off+len(name2)] = 0
+    sec[2:2+len(asm)] = asm
+    sec[0x80:0x80+len(name1)] = name1
+    sec[0x90:0x90+len(name2)] = name2
 
     return sec
 
