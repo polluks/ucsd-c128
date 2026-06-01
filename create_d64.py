@@ -225,25 +225,7 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += [0xA9, chain_start_t, 0x85, 0xFD]  # STA $FD (track)
     asm += [0xA9, chain_start_s, 0x85, 0xFE]  # STA $FE (sector)
     
-    # Print "P-SYSTEM..." via compact string loop (ascending)
-    msg_bytes = b"P-SYSTEM...\r"  # 12 bytes
-    msg_len = len(msg_bytes)
-    asm += [0xA0, 0x00]                       # LDY #0
-    msg_loop = len(asm)
-    asm += [0xB9, 0x00, 0x00]                # LDA msg,Y (patched)
-    asm += [0x20, 0xD2, 0xFF]                # JSR CHROUT
-    asm += [0xC8]                            # INY
-    asm += [0xC0, msg_len]                   # CPY #len
-    asm += [0xD0, 0x00]                      # BNE loop (patched)
-    asm[-1] = (msg_loop - len(asm)) & 0xFF  # branch backwards
-    # Message data goes here
-    msg_off = len(asm)
-    asm += list(msg_bytes)
-    # Patch LDA msg,Y
-    msg_base = 0x0B08 + msg_off
-    asm[msg_loop + 1] = msg_base & 0xFF
-    asm[msg_loop + 2] = (msg_base >> 8) & 0xFF
-    
+
     # OPEN 15,8,15
     asm += [0xA9, 0x0F, 0xA2, 0x08, 0xA0, 0x0F]
     asm += [0x20, 0xBA, 0xFF]              # JSR SETLFS
@@ -335,8 +317,8 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     B2DEC_START = len(asm)
     asm += list(B2DEC)
     
-    # Patch B2DEC calls (C128 loads T1 S0 to $0B00, code at $0B00 + 8 = $0B08)
-    ML_BASE = 0x0B09
+    # Patch B2DEC calls (C128 loads T1 S0 to $0B00, code at $0B00 + code_start)
+    ML_BASE = 0x0B14
     # len(asm) before B2DEC = B2DEC_START, but the ML has B2DEC at ML_BASE + B2DEC_START - 1
     # due to off-by-one in Python list length tracking during construction
     b2dec_abs = ML_BASE + B2DEC_START - 1
@@ -353,14 +335,18 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
 # ── T1 S0 boot sector (CBM magic for C128) ─────────────────────────
 def make_c128_boot(boot_ml):
     """T1 S0: CBM magic + boot message + stage-2 (the boot ML).
-    Loaded to $0B00 by C128 ROM."""
+    Loaded to $0B00 by C128 ROM. ROM prints "BOOTING " then the
+    null-terminated message at offset 7 before jumping to code."""
+    msg = b"P-SYSTEM..."
     sec = bytearray(256)
     sec[0:3] = b"CBM"
-    sec[3:5] = b'\x00\x00'   # no chained blocks
+    sec[3:5] = b'\x00\x00'   # start addr $0000 = jump to code after message
     sec[5] = 0x00             # bank 0
-    sec[6] = 0x00             # 0 blocks
-    sec[7] = 0x00             # null (ROM already prints "BOOTING")
-    code_start = 8
+    sec[6] = 0x00             # 0 additional sectors
+    sec[7:7+len(msg)] = msg
+    cof = 7 + len(msg)
+    sec[cof] = 0x00           # null terminator
+    code_start = cof + 1
     ml_room = 256 - code_start
     if len(boot_ml) > ml_room:
         print(f"  WARNING: boot ML ({len(boot_ml)} bytes) exceeds {ml_room} bytes!")
