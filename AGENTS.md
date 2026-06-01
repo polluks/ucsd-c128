@@ -9,7 +9,7 @@ Create a bootable C128 p-System D64 from UTIL-D1.D80 PASCAL1 partition source, u
 - **No PRG files**: Raw chain has no CBM DOS file overhead. No LOADER PRG, no directory entries.
 - **PASCAL1 data**: 171704 bytes, 676 sectors (254 bytes/sector). Stored as sector chain at T1 S1+.
 - **PASCAL2/PASCAL3 IGNORED**: Separate 8050 partitions, not relevant for D64.
-- **BAM**: DOS version $41 (auto-boot), disk ID "00" (write-protect), disk label "C128-PSYS".
+- **BAM**: DOS version $41 (auto-boot), disk ID "00" (write-protect), disk label "p-system c128".
 
 ## Architecture
 ```

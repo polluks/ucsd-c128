@@ -81,7 +81,7 @@ def bam_init():
     bam = bytearray(256)
     bam[0] = 18; bam[1] = 1
     bam[2] = 0x41; bam[3] = 0x00  # DOS version $41 (auto-boot)
-    name_b = make_petscii("C128-PSYS", 16)
+    name_b = make_petscii("p-system c128", 16)
     bam[144:160] = name_b
     bam[160:162] = b'\x30\x30'  # disk ID "00" (PETSCII, write-protect)
     bam[162:166] = b'\xA0\xA0\xA0\xA0'
@@ -408,7 +408,7 @@ def make_c64_boot(stage1=b""):
     for t in range(1, 36):
         off = 4 + (t - 1) * 4
         sec[off:off+4] = b'\x00\x00\x00\x00'
-    name_b = make_petscii("C128-PSYS", 16)
+    name_b = make_petscii("p-system c128", 16)
     sec[144:160] = name_b
     sec[160:162] = b'\x30\x30'  # disk ID "00"
     sec[162:166] = b'\xA0\xA0\xA0\xA0'
