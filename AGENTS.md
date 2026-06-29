@@ -21,7 +21,7 @@ C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 - PASCAL1 loaded at $6000 (confirmed by PRIBOOT: `JMP $6000`)
 - Entry point: $6000 contains `JMP $63A3` — offset $03A3 into volume, $39A into COMODORE
 - COMODORE base: $6009 (da65 info), size 15872 bytes ($3E00)
-- Boot ML runs at $0B08 (T1 S0 offset 8, C128 loads to $0B00)
+- Boot ML runs at $0B14 (T1 S0 offset 20, C128 loads to $0B00)
 - Zero page: $FB-$FC = dest ptr, $FD = track, $FE = sector
 
 ## Disk Layout
@@ -45,6 +45,12 @@ C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 - **C128 load address**: Boot ML was assembled for $0700, but C128 loads T1 S0 to $0B00. Changed ML_BASE from 0x071A to 0x0B09.
 - **B2DEC JSR targets**: Needed absolute address ($071A + offset), not blob offset (was JSR $00C1, fixed to JSR $07DA, then $0BDA, now $0BC9)
 - **BNE read loop**: Off-by-one in branch offset formula (was `len+1`, fixed to `len+2`)
+- **ROM filename scan**: C128 KERNAL `BOOT` routine scans from byte after message null for
+  a null-terminated filename. If found (ptr2 > 0), it tries to `LOAD` that file from disk.
+  Our boot ML started immediately after the message null, so the ROM scanned through our
+  code looking for a null (found `load_addr & 0xFF = $00`), then tried to LOAD gibberish.
+  Fix: put TWO null bytes after the sector message — first ends message print, second
+  makes the filename scan find EOF immediately (ptr2 = 0), skipping LOAD. code_start = 20.
 
 ## PASCAL1 Structure
 - First 3 bytes: `4c a3 63` = JMP $63A3 (boot entry into COMODORE)
@@ -66,4 +72,3 @@ C64:        BAM has auto-boot bit ($41) but no stage-1 code — likely crashes
 - [x] Verify PASCAL1 data integrity (pass)
 - [x] Fix B2DEC JSR and BNE off-by-one bugs in boot ML
 - [ ] Test on x128 emulator (BOOT command) — currently returns READY
-- [ ] Debug boot: verify U1 command works, chain traversal, entry jump

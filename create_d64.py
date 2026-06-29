@@ -318,7 +318,7 @@ def make_boot_ml_v2(chain_start_t, chain_start_s, load_addr=0x6000):
     asm += list(B2DEC)
     
     # Patch B2DEC calls (C128 loads T1 S0 to $0B00, code at $0B00 + code_start)
-    ML_BASE = 0x0B14
+    ML_BASE = 0x0B15
     # len(asm) before B2DEC = B2DEC_START, but the ML has B2DEC at ML_BASE + B2DEC_START - 1
     # due to off-by-one in Python list length tracking during construction
     b2dec_abs = ML_BASE + B2DEC_START - 1
@@ -345,8 +345,9 @@ def make_c128_boot(boot_ml):
     sec[6] = 0x00             # 0 additional sectors
     sec[7:7+len(msg)] = msg
     cof = 7 + len(msg)
-    sec[cof] = 0x00           # null terminator
-    code_start = cof + 1
+    sec[cof] = 0x00           # null terminator (ROM stops message print here)
+    sec[cof+1] = 0x00         # 2nd null: ROM filename scan finds EOF immediately
+    code_start = cof + 2      # boot ML starts after 2nd null
     ml_room = 256 - code_start
     if len(boot_ml) > ml_room:
         print(f"  WARNING: boot ML ({len(boot_ml)} bytes) exceeds {ml_room} bytes!")
